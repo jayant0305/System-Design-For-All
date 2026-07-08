@@ -22,16 +22,27 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 REFRESH_COOKIE = "systemcraft_refresh"
 
 
+# Detected by the placeholder default in Settings.jwt_secret — real deploys must
+# override JWT_SECRET, so this doubles as a dev/prod switch with no extra config.
+def _is_prod() -> bool:
+    return not settings.jwt_secret.startswith("dev-")
+
+
 def _issue_tokens(user: User, db: Session, response: Response) -> TokenOut:
     raw = generate_refresh_token()
     db.add(RefreshToken(user_id=user.id, token_hash=hash_refresh_token(raw), expires_at=refresh_expiry()))
     db.commit()
+    prod = _is_prod()
     response.set_cookie(
         REFRESH_COOKIE,
         raw,
         httponly=True,
-        secure=not settings.jwt_secret.startswith("dev-"),
-        samesite="lax",
+        secure=prod,
+        # frontend (Vercel) and backend (Railway/etc.) are different origins in
+        # prod, so the cookie needs SameSite=None to be sent cross-site at all;
+        # SameSite=None requires Secure, which is why the two are tied together.
+        # Lax is fine (and required, since it works without HTTPS) for local dev.
+        samesite="none" if prod else "lax",
         max_age=settings.refresh_token_days * 86400,
         # path must cover the proxied dev path (/api/auth/*) as well as direct /auth/*
         path="/",
@@ -94,4 +105,5 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
         if row and row.revoked_at is None:
             row.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
             db.commit()
-    response.delete_cookie(REFRESH_COOKIE, path="/")
+    prod = _is_prod()
+    response.delete_cookie(REFRESH_COOKIE, path="/", secure=prod, samesite="none" if prod else "lax")
