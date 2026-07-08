@@ -29,5 +29,9 @@ def health():
 
 @app.on_event("startup")
 def create_tables():
-    # Dev convenience for SQLite; production Postgres runs Alembic migrations instead.
-    Base.metadata.create_all(bind=engine)
+    # Dev convenience for local SQLite only. Postgres schemas come from Alembic
+    # migrations — this must never run against Postgres, and must never touch
+    # the filesystem on serverless (Vercel's deploy bundle is read-only outside
+    # /tmp, so writing a SQLite file there would crash every cold start).
+    if settings.database_url.startswith("sqlite"):
+        Base.metadata.create_all(bind=engine)
