@@ -4,27 +4,27 @@
   "chapter_tag": "Chapter 1",
   "accent_color": "#38bdf8",
   "order_index": 1,
-  "summary": "The five caching patterns, eviction policies, and why Facebook wrote a whole paper about memcache.",
+  "summary": "Learn the five ways to use a cache, how it decides what to remove when it's full, and why big companies like Facebook rely on it.",
   "sections": [
     {
       "type": "concept",
       "heading": "What is a cache?",
-      "body_markdown": "A cache is high-speed temporary storage for the results of expensive operations — database aggregations, API calls, rendered fragments. Reads that would cost hundreds of milliseconds against a database return in single-digit milliseconds from memory.\n\nThe classic setup: a **Redis** or **Memcached** tier between your app servers and the database. The app checks the cache first; only misses touch the database.\n\nA single cache server is a **single point of failure** — production runs multiple cache servers and overprovisions memory, so losing one node doesn't dump its whole working set onto the database at once.",
+      "body_markdown": "A cache is a small, fast storage area that keeps copies of data you use a lot. Instead of doing the same slow work over and over — like running a big database query or calling another service — you save the result the first time and reuse it. Fetching data from a database might take hundreds of milliseconds; fetching the same data from a cache takes just a few.\n\nThe usual setup puts a cache like **Redis** or **Memcached** between your app and your database. Your app asks the cache first. If the data is there, great — that's a **cache hit**. If it isn't there (a **cache miss**), the app fetches it from the database and saves a copy in the cache for next time.\n\nOne thing to watch out for: if you run only a single cache server and it crashes, every request suddenly falls through to the database at once. This is called a **single point of failure**. Real systems run several cache servers with spare memory, so losing one doesn't overwhelm the database.",
       "callouts": [
         {
           "kind": "real_world",
-          "body": "Facebook's memcache deployment (the 'Scaling Memcache at Facebook' paper, NSDI 2013) is the canonical case study: billions of reads/sec served from a look-aside cache tier in front of MySQL."
+          "body": "Facebook runs one of the most famous cache setups ever built. Their 2013 paper 'Scaling Memcache at Facebook' describes serving billions of reads per second from a cache placed in front of their MySQL databases."
         }
       ]
     },
     {
       "type": "concept",
       "heading": "The five caching patterns",
-      "body_markdown": "**Read patterns** — the difference is *who talks to the database on a miss*:\n- **Cache-Aside**: the *application* checks cache, on miss reads the DB itself, then stores the result in cache. Most common; cache can be dumb.\n- **Read-Through**: the *cache* fetches from the DB on miss — the app only ever talks to the cache.\n\n**Write patterns** — the difference is *when the database gets the write*:\n- **Write-Through**: write cache and DB together, synchronously. Strong consistency, slower writes.\n- **Write-Back (Write-Behind)**: write cache now, flush to DB later. Fastest writes — but a cache crash loses unflushed data.\n- **Write-Around**: write DB directly, skip cache; cache fills on next read. Avoids polluting cache with write-once data.",
+      "body_markdown": "There are five common ways to use a cache. They fall into two groups.\n\n**Reading patterns** — the question here is *who fetches from the database when the data isn't in the cache*:\n- **Cache-Aside**: your *app* does the work. It checks the cache, and on a miss it reads the database itself, then saves the result in the cache. This is the most common pattern, and the cache can be a simple key-value store.\n- **Read-Through**: the *cache* does the work. Your app only ever talks to the cache, and the cache fetches from the database on a miss. This needs a smarter cache.\n\n**Writing patterns** — the question here is *when the database gets updated*:\n- **Write-Through**: update the cache and the database at the same time. Safe, but writes are a little slower.\n- **Write-Back**: update the cache now and the database later. Writes are very fast, but if the cache crashes before saving, you lose that data.\n- **Write-Around**: write straight to the database and skip the cache. The cache only fills up when someone reads the data. Good for data that's written once and rarely read.",
       "callouts": [
         {
           "kind": "interview_tip",
-          "body": "Cache-Aside vs Read-Through trips people up — the data flow looks identical. The distinction is WHO talks to the DB: the app (cache-aside) or the cache itself (read-through)."
+          "body": "People mix up Cache-Aside and Read-Through because the data ends up in the same place. The one thing to remember is WHO fetches from the database on a miss: your app (cache-aside) or the cache itself (read-through)."
         }
       ]
     },
@@ -45,36 +45,36 @@
     {
       "type": "concept",
       "heading": "Eviction & expiry",
-      "body_markdown": "Memory is finite — when the cache is full, something must go:\n- **LRU** (Least Recently Used) — evict the coldest entry; the default almost everywhere.\n- **LFU** (Least Frequently Used) — evict the least *popular*; better when access frequency is stable, costlier to track.\n- **FIFO** — evict oldest inserted; simple, rarely optimal.\n- **TTL** — entries expire after a fixed lifetime regardless of pressure; doubles as a coarse consistency mechanism (stale data self-heals at TTL).\n\nPick TTLs deliberately: too short and your hit rate collapses; too long and users see stale data. A common pattern is short TTL + explicit invalidation on known writes."
+      "body_markdown": "A cache has limited memory. When it fills up, it has to remove something to make room. This is called **eviction**, and there are a few common rules for choosing what to remove:\n- **LRU (Least Recently Used)** — remove whatever hasn't been touched in the longest time. This is the default in most systems.\n- **LFU (Least Frequently Used)** — remove whatever gets used the least often. Works well when the popular items stay popular, but it takes more effort to track.\n- **FIFO (First In, First Out)** — remove the oldest item added, no matter how often it's used. Simple, but usually not the smartest choice.\n- **TTL (Time To Live)** — give each item a set lifetime and remove it when the time runs out. TTL also helps keep data fresh: stale copies disappear on their own once they expire.\n\nChoose your TTL carefully. Too short and the cache barely helps, because items expire before they're reused. Too long and users may see out-of-date data. A common approach is a short TTL plus deleting cached items yourself whenever you know the real data has changed."
     },
     {
       "type": "pros_cons",
       "heading": "Adding a cache tier",
       "pros": [
-        "10–100× faster reads for hot data",
-        "Shields the database from repeated identical queries",
-        "Absorbs read spikes that would otherwise require DB scaling",
-        "Cheap: RAM on a few nodes vs a bigger database fleet"
+        "Reads for popular data become 10–100× faster",
+        "Protects the database from running the same query over and over",
+        "Absorbs sudden bursts of reads that would otherwise force you to grow the database",
+        "Cheaper than scaling the database — a little memory goes a long way"
       ],
       "cons": [
-        "Staleness — every cached read is potentially out of date",
-        "Invalidation is genuinely hard (the famous 'two hard problems')",
-        "New failure modes: stampedes, hot keys, cold starts after deploy",
-        "Another tier to operate, monitor, and capacity-plan"
+        "Data can be stale — a cached copy might be out of date",
+        "Knowing when to clear old cached data is genuinely hard",
+        "New ways to fail: stampedes, overloaded popular keys, and an empty cache after a restart",
+        "One more system to run, monitor, and plan capacity for"
       ]
     },
     {
       "type": "summary",
       "heading": "Quick memory aid",
-      "body_markdown": "**Cache-aside vs read-through** — who hits the DB: app vs cache.\n**Write-through** = safe & slow · **write-back** = fast & risky · **write-around** = skip cache.\n**LRU** is the default eviction; **TTL** is your consistency backstop.\n**SPOF** — always multiple cache nodes, overprovisioned.\n**Facebook memcache paper** — the canonical real-world reference."
+      "body_markdown": "**Cache-aside vs read-through** — who fetches from the database: your app or the cache.\n**Write-through** = safe but slower · **write-back** = fast but risky · **write-around** = skip the cache.\n**LRU** is the default way to evict; **TTL** keeps data from getting too stale.\n**Single point of failure** — always run several cache servers with spare memory.\n**Facebook's memcache paper** — the classic real-world example."
     }
   ],
   "glossary": [
-    { "term": "Cache hit / miss", "definition": "Hit: requested data found in cache. Miss: not found — must fetch from the source of truth." },
-    { "term": "TTL (Time To Live)", "definition": "Lifetime after which a cached entry expires automatically; caps how stale data can get." },
-    { "term": "Eviction", "definition": "Removing entries when the cache is full — LRU, LFU, FIFO policies decide the victim." },
-    { "term": "Thundering herd / stampede", "definition": "Many concurrent requests missing on the same key simultaneously and all hitting the database at once." },
-    { "term": "Cache invalidation", "definition": "Explicitly removing/updating cached entries when the underlying data changes." }
+    { "term": "Cache hit / miss", "definition": "A hit means the data was already in the cache. A miss means it wasn't, so you have to fetch it from the original source." },
+    { "term": "TTL (Time To Live)", "definition": "How long a cached item is allowed to live before it's removed automatically. It limits how out-of-date the data can get." },
+    { "term": "Eviction", "definition": "Removing items to make room when the cache is full. Rules like LRU, LFU, and FIFO decide what gets removed." },
+    { "term": "Thundering herd / stampede", "definition": "When many requests miss on the same item at the same moment and all rush to the database together." },
+    { "term": "Cache invalidation", "definition": "Deliberately removing or updating cached data when the real data behind it changes." }
   ],
   "diagrams": [
     {

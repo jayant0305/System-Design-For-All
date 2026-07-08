@@ -4,27 +4,27 @@
   "chapter_tag": "Chapter 7",
   "accent_color": "#fb923c",
   "order_index": 9,
-  "summary": "Why auto-increment breaks at scale, and how Twitter's Snowflake mints millions of sortable 64-bit IDs per second with zero coordination.",
+  "summary": "Why simple auto-numbering breaks once you have many servers, and how Twitter's Snowflake creates millions of sortable IDs per second without any coordination.",
   "sections": [
     {
       "type": "concept",
       "heading": "The problem with auto-increment",
-      "body_markdown": "`AUTO_INCREMENT` works beautifully — on one database. Distribute the system and it collapses:\n\n- **Multiple databases** can't share a counter without coordinating on every insert\n- A **central ticket server** (one DB whose only job is issuing IDs — Flickr's approach) works but is a single point of failure and a latency tax on every write\n- **UUIDs** are coordination-free but 128 bits, random (index-hostile: inserts land everywhere in the B-tree), and carry no time information\n\nWhat we actually want: **unique**, **64-bit** (native integer, index-friendly), **roughly time-sortable**, and **generated locally** — no network call, no coordination, millions per second.",
+      "body_markdown": "A single database can hand out IDs easily with `AUTO_INCREMENT` — it just counts up: 1, 2, 3, and so on. But the moment you have many servers, this falls apart:\n\n- **Many databases** can't share one counter unless they check with each other on every single insert, which is slow.\n- A **central ticket server** (one database whose only job is handing out IDs — the approach Flickr used) works, but it's a single point of failure, and every write has to wait for it.\n- **UUIDs** (those long random strings like `f47ac10b-...`) need no coordination, but they're large (128 bits), completely random (which makes databases slow to index them), and they carry no sense of time.\n\nWhat we actually want is an ID that is: **unique**, **64 bits** (a normal integer, which databases index efficiently), **roughly sortable by time**, and **created right on each server** — no network call, no coordination, millions per second.",
       "callouts": [
         {
           "kind": "interview_tip",
-          "body": "Structure the answer as requirements first: unique, 64-bit, time-sortable, no coordination, high throughput. Then eliminate: auto-increment (coordination), ticket server (SPOF), UUID (128-bit, unsorted). What survives is Snowflake — you've *derived* it instead of reciting it."
+          "body": "Answer by listing the requirements first: unique, 64-bit, sortable by time, no coordination, high throughput. Then rule out the options one by one: auto-increment (needs coordination), ticket server (single point of failure), UUID (128-bit and unsorted). The one left standing is Snowflake — so you've *derived* the answer instead of just reciting it."
         }
       ]
     },
     {
       "type": "concept",
       "heading": "Snowflake: pack everything into 64 bits",
-      "body_markdown": "Twitter's Snowflake generates IDs locally on each machine by packing four facts into one 64-bit integer:\n\n- **1 bit** — sign, always 0 (keeps the ID positive in signed integer types)\n- **41 bits** — milliseconds since a **custom epoch** (~69 years of range)\n- **5 bits** — datacenter ID (32 datacenters)\n- **5 bits** — machine ID (32 machines each)\n- **12 bits** — per-millisecond sequence (4,096 IDs/ms/machine)\n\nUniqueness needs no coordination: two IDs from the same machine in the same millisecond differ in **sequence**; same millisecond on different machines differ in **machine/datacenter bits**; different milliseconds differ in **timestamp**. And because the timestamp occupies the *most significant* bits, numeric order ≈ creation order — IDs are k-sortable.",
+      "body_markdown": "Twitter's Snowflake lets each machine create IDs on its own by packing four pieces of information into a single 64-bit number:\n\n- **1 bit** — a sign bit, always 0 (keeps the ID a positive number)\n- **41 bits** — the time in milliseconds since a chosen starting date (a **custom epoch**), which covers about 69 years\n- **5 bits** — which datacenter (up to 32)\n- **5 bits** — which machine in that datacenter (up to 32)\n- **12 bits** — a counter that resets every millisecond (up to 4,096 IDs per millisecond, per machine)\n\nNo coordination is needed to stay unique. Two IDs from the same machine in the same millisecond differ in the **counter**. Two from different machines in the same millisecond differ in the **machine/datacenter** part. And IDs from different milliseconds differ in the **time** part. Because the time sits in the highest bits, sorting the numbers roughly sorts them by when they were created.",
       "callouts": [
         {
           "kind": "real_world",
-          "body": "Twitter built Snowflake for tweet IDs; Discord and Instagram use variants (Instagram: 41-bit time, 13-bit shard, 10-bit sequence — tuned to their sharding). Sonyflake trades layout for more machines and fewer IDs/ms. The bit budget is a design dial, not a constant."
+          "body": "Twitter built Snowflake for tweet IDs. Discord and Instagram use their own versions (Instagram's is 41 bits of time, 13 bits of shard, and 10 bits of counter, tuned to how they split their data). Sonyflake changes the layout to allow more machines but fewer IDs per millisecond. The point: the split of bits is a design choice you can adjust, not a fixed rule."
         }
       ]
     },
@@ -45,11 +45,11 @@
     {
       "type": "concept",
       "heading": "The clock problem",
-      "body_markdown": "Snowflake's one real weakness: it trusts the machine clock.\n\n- **Clock moves backward** (NTP correction, VM migration): the generator could re-issue a past millisecond and collide with its own earlier IDs. Standard fixes: refuse to generate until the clock catches up (block briefly), or keep a monotonic last-timestamp and error out loudly.\n- **Sequence exhaustion**: more than 4,096 requests in one millisecond on one machine — wait for the next millisecond (a sub-ms stall) or borrow from it.\n- **Machine ID assignment**: the 10 machine/datacenter bits must be unique per generator — assigned at deploy time via config, ZooKeeper/etcd, or derived from the host, and never duplicated (two machines with the same ID silently collide).",
+      "body_markdown": "Snowflake has one real weak spot: it trusts the machine's clock.\n\n- **The clock moves backward** (which can happen when a time sync corrects it, or a virtual machine is moved). If it does, the generator might reuse a millisecond it already used and create a duplicate ID. The usual fixes: refuse to make new IDs until the clock catches up (a brief pause), or remember the last time used and fail loudly if the clock goes backward.\n- **Running out of counter space**: if one machine gets more than 4,096 requests in a single millisecond, it simply waits for the next millisecond (a pause of well under a millisecond).\n- **Assigning machine IDs**: the 10 bits for datacenter and machine must be unique for every generator. They're set when a server starts up — from a config file, a coordination service like ZooKeeper or etcd, or from the host itself — and must never be duplicated, because two machines sharing an ID would quietly produce collisions.",
       "callouts": [
         {
           "kind": "warning",
-          "body": "\"What happens if the clock jumps backward?\" is THE follow-up question for this topic. Have the two-part answer ready: detect (last_timestamp guard) and respond (block until caught up, or fail fast and alert)."
+          "body": "'What happens if the clock jumps backward?' is THE follow-up question for this topic. Have a two-part answer ready: how you detect it (remember the last timestamp and compare) and how you respond (pause until the clock catches up, or fail fast and raise an alert)."
         }
       ]
     },
@@ -57,33 +57,33 @@
       "type": "pros_cons",
       "heading": "Snowflake trade-offs",
       "pros": [
-        "Zero runtime coordination — every machine mints independently",
-        "64-bit native integers: compact keys, B-tree-friendly inserts",
-        "Time-sortable: ORDER BY id ≈ ORDER BY created_at for free",
-        "4,096 IDs/ms/machine × 1,024 machines ≈ 4M IDs/ms fleet-wide",
-        "Bit layout is tunable per company (Instagram, Sonyflake variants)"
+        "No coordination needed while running — every machine makes IDs on its own",
+        "Plain 64-bit integers: small to store and fast for databases to index",
+        "Sortable by time: sorting by ID is almost the same as sorting by creation time, for free",
+        "Huge capacity: 4,096 IDs per millisecond per machine, across up to 1,024 machines — about 4 million per millisecond in total",
+        "The layout can be adjusted to fit your needs (as Instagram and Sonyflake did)"
       ],
       "cons": [
-        "Depends on sane clocks — backward jumps must be detected and handled",
-        "Machine IDs need careful unique assignment at deploy time",
-        "IDs leak metadata (creation time, machine) — occasionally a privacy concern",
-        "~69-year epoch range: pick your custom epoch consciously",
-        "Only k-sorted: same-millisecond IDs across machines aren't strictly ordered"
+        "Relies on correct clocks — backward jumps must be detected and handled",
+        "Each machine's ID must be carefully assigned so no two are ever the same",
+        "IDs reveal information (creation time and which machine made them), which is sometimes a privacy concern",
+        "The time field only lasts about 69 years, so choose your starting date thoughtfully",
+        "Only roughly time-sorted: IDs made in the same millisecond on different machines aren't in a strict order"
       ]
     },
     {
       "type": "summary",
       "heading": "Quick memory aid",
-      "body_markdown": "**Layout** — 1 sign · 41 time · 5 DC · 5 machine · 12 sequence = 64 bits.\n**Uniqueness** — time OR machine OR sequence always differs; zero coordination.\n**Sortable** — timestamp in the high bits ⇒ numeric order ≈ time order.\n**Capacity** — 4,096/ms/machine, ~69 years of epoch.\n**Weak spot** — clocks: guard last_timestamp, block or fail on backward jump."
+      "body_markdown": "**Layout** — 1 sign + 41 time + 5 datacenter + 5 machine + 12 counter = 64 bits.\n**Uniqueness** — the time, machine, or counter always differs; no coordination needed.\n**Sortable** — time sits in the high bits, so sorting by number ≈ sorting by time.\n**Capacity** — 4,096 IDs per millisecond per machine, about 69 years of range.\n**Weak spot** — the clock: remember the last time used, and pause or fail if it jumps backward."
     }
   ],
   "glossary": [
-    { "term": "Snowflake ID", "definition": "64-bit ID packing timestamp, datacenter, machine, and sequence bits — unique and time-sortable without coordination." },
-    { "term": "Custom epoch", "definition": "The 'time zero' the 41 timestamp bits count from (e.g. your company's launch date) — buys ~69 years of range." },
-    { "term": "k-sorted", "definition": "Roughly ordered: IDs sort by creation time to within a small window (one millisecond), not strictly." },
-    { "term": "Ticket server", "definition": "A central database that hands out ID ranges/values — simple but a SPOF (Flickr's approach)." },
-    { "term": "Clock skew / backward jump", "definition": "System clock moving back (NTP, VM migration) — the main correctness threat to time-based ID generators." },
-    { "term": "Sequence bits", "definition": "The per-millisecond counter (12 bits ⇒ 4,096 IDs) distinguishing IDs minted in the same millisecond on one machine." }
+    { "term": "Snowflake ID", "definition": "A 64-bit ID that packs together the time, datacenter, machine, and a counter — unique and roughly time-sorted, with no coordination needed." },
+    { "term": "Custom epoch", "definition": "The chosen 'time zero' that the 41 time bits count from (often your company's launch date). It gives about 69 years of range." },
+    { "term": "k-sorted", "definition": "Roughly ordered: IDs sort by creation time to within a tiny window (one millisecond), but not perfectly." },
+    { "term": "Ticket server", "definition": "A central database whose only job is handing out IDs — simple, but a single point of failure (Flickr's approach)." },
+    { "term": "Clock skew / backward jump", "definition": "The system clock moving backward (from a time sync or a moved virtual machine) — the main thing that can break time-based ID generators." },
+    { "term": "Sequence bits", "definition": "The per-millisecond counter (12 bits, so up to 4,096 IDs) that tells apart IDs made in the same millisecond on one machine." }
   ],
   "diagrams": [
     {

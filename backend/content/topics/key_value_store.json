@@ -4,37 +4,37 @@
   "chapter_tag": "Chapter 6",
   "accent_color": "#34d399",
   "order_index": 8,
-  "summary": "Design Dynamo from first principles — partitioning, replication, quorum consensus, and what happens when nodes die.",
+  "summary": "Build a database like Amazon's Dynamo step by step — how data is split up, copied, kept consistent, and what happens when servers die.",
   "sections": [
     {
       "type": "concept",
       "heading": "What is a key-value store?",
-      "body_markdown": "A distributed key-value store maps a key to an opaque value with two operations: `put(key, value)` and `get(key)`. No joins, no schemas — that simplicity is what lets it scale to millions of operations per second.\n\nThe design space is defined by the **CAP theorem**: under a network partition you must choose between **consistency** (every read sees the latest write) and **availability** (every request gets a response). Amazon's Dynamo — the design this chapter follows — chooses availability with *tunable* consistency, and it powers systems like DynamoDB, Cassandra, Riak, and Voldemort.",
+      "body_markdown": "A key-value store is the simplest kind of database. You save a value under a key and get it back later, using just two operations: `put(key, value)` to store and `get(key)` to retrieve. There are no tables to join and no fixed structure to follow. That simplicity is exactly what lets it handle millions of operations per second.\n\nOne big idea shapes every distributed database: the **CAP theorem**. It says that when the network between your servers breaks (a 'partition'), you have to choose between two things — **consistency** (every read returns the most recent write) and **availability** (every request still gets an answer). You can't fully have both during a network split. Amazon's Dynamo, the design we follow here, chooses availability while letting you *dial in* how much consistency you want. It inspired systems like DynamoDB, Cassandra, Riak, and Voldemort.",
       "callouts": [
         {
           "kind": "real_world",
-          "body": "Amazon's 2007 Dynamo paper is the most-copied design in distributed databases. Its shopping-cart requirement — 'always writable, even during failures' — drove every choice below."
+          "body": "Amazon's 2007 Dynamo paper is the most-copied design in distributed databases. It was built for the shopping cart, which had one hard rule: 'you must always be able to add an item, even when servers are failing.' That single requirement drove every decision below."
         }
       ]
     },
     {
       "type": "concept",
       "heading": "Partitioning: consistent hashing again",
-      "body_markdown": "Data must spread across many nodes. Dynamo hashes both keys and nodes onto a **consistent-hashing ring** (see the Consistent Hashing topic — same trick): a key belongs to the first node clockwise from its hash position.\n\nThis gives incremental scalability: adding a node moves only ~1/N of the keys, and virtual nodes keep the load even. Every serious KV store partitions this way."
+      "body_markdown": "The data is too big for one server, so it has to be split across many. Dynamo does this with the **consistent-hashing ring** from the previous topic: place both the keys and the servers (called *nodes*) on a ring, and each key belongs to the first node clockwise from it.\n\nThe payoff is easy growth: adding a node moves only about 1 in N of the keys, and virtual nodes keep each node's share even. Every serious key-value store splits its data this way."
     },
     {
       "type": "concept",
       "heading": "Replication: the preference list",
-      "body_markdown": "One copy per key = data loss on the first disk failure. Instead, each key is stored on the **N next distinct nodes clockwise** from its ring position — its *preference list* (N=3 is typical).\n\nThe first node is the *coordinator*; the rest are replicas. Because the walk skips virtual nodes belonging to the same physical machine, the N copies land on N different machines — and ideally different racks and datacenters."
+      "body_markdown": "If you keep only one copy of each key, the first failed disk loses it forever. So instead, each key is saved on the **next N different nodes clockwise** from its spot on the ring. That list of nodes is called its *preference list*, and N is usually 3.\n\nThe first node on the list is the *coordinator*; the others hold backup copies (*replicas*). The clockwise walk skips over virtual nodes that belong to the same physical machine, so the N copies land on N genuinely different machines — ideally in different racks and even different data centers, so one failure can't wipe out every copy."
     },
     {
       "type": "concept",
       "heading": "Quorum consensus: tuning N, W, R",
-      "body_markdown": "With N replicas, how many must participate in each operation?\n\n- **W** — a write succeeds once W replicas acknowledge it\n- **R** — a read succeeds once R replicas respond\n\nThe magic inequality: **W + R > N** guarantees the read set and write set *overlap* on at least one replica, so every read sees the newest write (strong consistency). Common configurations:\n\n- `W=1, R=1` — fastest, but reads can be stale\n- `W=N, R=1` — fast reads, slow/fragile writes\n- `W=2, R=2, N=3` — the balanced production default\n\nThe playground below lets you set N/W/R and kill nodes to watch quorums pass and fail.",
+      "body_markdown": "If each key has N copies, how many of them need to take part in a read or a write? That's what W and R control:\n\n- **W** — a write only counts as successful once W copies confirm it\n- **R** — a read only counts as successful once R copies reply\n\nHere's the key rule: **W + R > N**. When this is true, the group of copies you write to and the group you read from must share at least one copy in common. That shared copy always has the newest data, so every read sees the latest write. Some common setups:\n\n- `W=1, R=1` — fastest, but a read might return old data\n- `W=N, R=1` — fast reads, but slow and fragile writes\n- `W=2, R=2, N=3` — the balanced choice most systems use\n\nThe playground below lets you set N, W, and R, then kill nodes and watch reads and writes succeed or fail.",
       "callouts": [
         {
           "kind": "interview_tip",
-          "body": "Say the inequality out loud: 'W+R>N means overlap, overlap means the newest write is always in the read set.' Then give one tuned example (read-heavy: R=1, W=N). This one line separates candidates who memorized from candidates who understand."
+          "body": "Say the rule out loud: 'W+R greater than N means the read group and write group overlap, and that overlap always holds the newest write.' Then give one tuned example, like a read-heavy system using R=1 and W=N. That one sentence separates people who memorized the rule from people who actually understand it."
         }
       ]
     },
@@ -54,11 +54,11 @@
     {
       "type": "concept",
       "heading": "Failures: sloppy quorum, hinted handoff, versioning",
-      "body_markdown": "Nodes die constantly at scale; Dynamo stays writable anyway:\n\n- **Sloppy quorum** — if a preference-list node is down, write to the *next healthy node* on the ring instead of failing. Availability over purity.\n- **Hinted handoff** — that stand-in node keeps a 'hint'; when the real owner recovers, the data is handed back automatically.\n- **Vector clocks** — concurrent writes during partitions create conflicting versions; vector clocks `[(server, counter), …]` detect the conflict so it can be resolved (last-write-wins, or push both versions to the client like the Amazon cart merging duplicates).\n- **Anti-entropy with Merkle trees** — replicas periodically compare hash trees of their key ranges and sync only the diverged branches, keeping background repair cheap.\n- **Gossip protocol** — nodes exchange membership heartbeats pairwise, so failure detection needs no central monitor.",
+      "body_markdown": "At large scale, servers fail all the time. Dynamo keeps working anyway, using a few techniques:\n\n- **Sloppy quorum** — if a node that should hold a copy is down, write to the *next healthy node* instead of failing the write. This keeps the system available even during trouble.\n- **Hinted handoff** — that stand-in node keeps a note (a 'hint') saying who the data really belongs to. When the real owner comes back online, the data is handed over automatically.\n- **Vector clocks** — during a network split, two people might edit the same key on different nodes, creating two conflicting versions. A vector clock is a small version stamp that detects the conflict so it can be resolved — either 'last write wins,' or by handing both versions to the app to merge (this is how Amazon's cart re-combines items).\n- **Merkle trees** — to catch up after an outage, two copies compare compact summaries (trees of hashes) of their data and sync only the parts that differ, instead of copying everything. This keeps background repair cheap.\n- **Gossip protocol** — nodes regularly swap health updates with a few random neighbors, so the cluster notices a dead node without needing any central monitor.",
       "callouts": [
         {
           "kind": "warning",
-          "body": "Sloppy quorum means W acks no longer guarantee the *preference list* has the data — a read right after a failure can miss a write even when W+R>N. Know this asterisk; interviewers love it."
+          "body": "Sloppy quorum has a catch: once you're writing to stand-in nodes, W confirmations no longer guarantee the real owners have the data. So a read right after a failure can miss a recent write, even when W+R>N. Know this exception — interviewers love to ask about it."
         }
       ]
     },
@@ -66,32 +66,32 @@
       "type": "pros_cons",
       "heading": "Dynamo-style design trade-offs",
       "pros": [
-        "Always writable — survives node, rack, even datacenter failures",
-        "Tunable consistency per use case with three dials (N/W/R)",
-        "Incremental scaling via consistent hashing — no downtime to add nodes",
-        "No single point of failure: every node is a peer (no master)"
+        "Always accepts writes — survives node, rack, and even whole-datacenter failures",
+        "You can dial in the consistency you need per use case with three knobs (N, W, R)",
+        "Grows smoothly thanks to consistent hashing — you can add nodes with no downtime",
+        "No single point of failure — every node is an equal, there's no master"
       ],
       "cons": [
-        "Eventual consistency pushes conflict resolution onto clients/apps",
-        "Vector clocks and read-repair add real implementation complexity",
-        "No rich queries — key lookup only; secondary indexes are extra machinery",
-        "Sloppy quorum weakens the W+R>N guarantee during failures"
+        "Eventual consistency means the app often has to sort out conflicting versions itself",
+        "Vector clocks and repair logic add real complexity to build and maintain",
+        "No rich queries — you can only look up by key; searching by anything else takes extra machinery",
+        "Sloppy quorum weakens the W+R>N guarantee while failures are happening"
       ]
     },
     {
       "type": "summary",
       "heading": "Quick memory aid",
-      "body_markdown": "**Partition** — consistent-hashing ring.\n**Replicate** — N next distinct nodes clockwise (preference list).\n**Quorum** — W acks to write, R replies to read, **W+R>N ⇒ overlap ⇒ fresh reads**.\n**Failures** — sloppy quorum + hinted handoff keep it writable; vector clocks catch conflicts; Merkle trees repair quietly.\n**CAP** — Dynamo picks AP with tunable C."
+      "body_markdown": "**Split the data** — use a consistent-hashing ring.\n**Copy it** — store each key on the next N different nodes clockwise (the preference list).\n**Agree** — W copies confirm a write, R copies answer a read, and **W+R>N means they overlap, so reads are fresh**.\n**When servers fail** — sloppy quorum + hinted handoff keep it writable; vector clocks catch conflicts; Merkle trees repair quietly in the background.\n**CAP** — Dynamo chooses availability, with consistency you can tune."
     }
   ],
   "glossary": [
-    { "term": "CAP theorem", "definition": "Under a network partition, a distributed store must sacrifice either consistency or availability — you can't have both." },
-    { "term": "Preference list", "definition": "The N distinct physical nodes, walking clockwise from a key's ring position, that store its replicas." },
-    { "term": "Quorum (W/R)", "definition": "Minimum replica acknowledgements for a write (W) or responses for a read (R) before the operation succeeds." },
-    { "term": "Sloppy quorum", "definition": "Accepting writes on stand-in nodes when preference-list nodes are down — availability at the cost of strict guarantees." },
-    { "term": "Hinted handoff", "definition": "A stand-in node returning data to the rightful owner once it recovers." },
-    { "term": "Vector clock", "definition": "Per-key version vector [(server, counter), …] that detects concurrent conflicting writes." },
-    { "term": "Merkle tree", "definition": "Hash tree over key ranges letting two replicas find divergent data by comparing O(log n) hashes instead of every key." }
+    { "term": "CAP theorem", "definition": "When the network between servers breaks, a distributed database has to give up either consistency or availability — it can't keep both." },
+    { "term": "Preference list", "definition": "The N different machines, found by walking clockwise from a key's spot on the ring, that store copies of it." },
+    { "term": "Quorum (W/R)", "definition": "The minimum number of copies that must confirm a write (W) or answer a read (R) for the operation to count as successful." },
+    { "term": "Sloppy quorum", "definition": "Accepting a write on stand-in nodes when the real owners are down — trading strict guarantees for staying available." },
+    { "term": "Hinted handoff", "definition": "A stand-in node handing the data back to its rightful owner once that owner recovers." },
+    { "term": "Vector clock", "definition": "A small version stamp on each key that detects when two conflicting writes happened at the same time." },
+    { "term": "Merkle tree", "definition": "A tree of hashes that lets two copies quickly find which data differs by comparing summaries, instead of checking every single key." }
   ],
   "diagrams": [
     {
