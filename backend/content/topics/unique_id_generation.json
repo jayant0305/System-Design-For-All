@@ -1,0 +1,149 @@
+{
+  "slug": "unique-id-generation",
+  "title": "Unique ID Generation",
+  "chapter_tag": "Chapter 7",
+  "accent_color": "#fb923c",
+  "order_index": 9,
+  "summary": "Why auto-increment breaks at scale, and how Twitter's Snowflake mints millions of sortable 64-bit IDs per second with zero coordination.",
+  "sections": [
+    {
+      "type": "concept",
+      "heading": "The problem with auto-increment",
+      "body_markdown": "`AUTO_INCREMENT` works beautifully — on one database. Distribute the system and it collapses:\n\n- **Multiple databases** can't share a counter without coordinating on every insert\n- A **central ticket server** (one DB whose only job is issuing IDs — Flickr's approach) works but is a single point of failure and a latency tax on every write\n- **UUIDs** are coordination-free but 128 bits, random (index-hostile: inserts land everywhere in the B-tree), and carry no time information\n\nWhat we actually want: **unique**, **64-bit** (native integer, index-friendly), **roughly time-sortable**, and **generated locally** — no network call, no coordination, millions per second.",
+      "callouts": [
+        {
+          "kind": "interview_tip",
+          "body": "Structure the answer as requirements first: unique, 64-bit, time-sortable, no coordination, high throughput. Then eliminate: auto-increment (coordination), ticket server (SPOF), UUID (128-bit, unsorted). What survives is Snowflake — you've *derived* it instead of reciting it."
+        }
+      ]
+    },
+    {
+      "type": "concept",
+      "heading": "Snowflake: pack everything into 64 bits",
+      "body_markdown": "Twitter's Snowflake generates IDs locally on each machine by packing four facts into one 64-bit integer:\n\n- **1 bit** — sign, always 0 (keeps the ID positive in signed integer types)\n- **41 bits** — milliseconds since a **custom epoch** (~69 years of range)\n- **5 bits** — datacenter ID (32 datacenters)\n- **5 bits** — machine ID (32 machines each)\n- **12 bits** — per-millisecond sequence (4,096 IDs/ms/machine)\n\nUniqueness needs no coordination: two IDs from the same machine in the same millisecond differ in **sequence**; same millisecond on different machines differ in **machine/datacenter bits**; different milliseconds differ in **timestamp**. And because the timestamp occupies the *most significant* bits, numeric order ≈ creation order — IDs are k-sortable.",
+      "callouts": [
+        {
+          "kind": "real_world",
+          "body": "Twitter built Snowflake for tweet IDs; Discord and Instagram use variants (Instagram: 41-bit time, 13-bit shard, 10-bit sequence — tuned to their sharding). Sonyflake trades layout for more machines and fewer IDs/ms. The bit budget is a design dial, not a constant."
+        }
+      ]
+    },
+    {
+      "type": "comparison_table",
+      "heading": "ID generation approaches compared",
+      "table": {
+        "columns": ["Approach", "Unique?", "Sortable?", "Size", "Coordination", "Fatal flaw"],
+        "rows": [
+          ["Auto-increment", "Per-DB only", "Yes", "64-bit", "Every insert", "Doesn't distribute"],
+          ["Ticket server", "Yes", "Yes", "64-bit", "Every insert", "SPOF + latency"],
+          ["UUID v4", "Yes (probabilistic)", "No", "128-bit", "None", "Index-hostile, huge, unordered"],
+          ["Multi-master increment (step=k)", "Yes", "Roughly", "64-bit", "Setup only", "Hard to add/remove servers"],
+          ["Snowflake", "Yes", "k-sorted", "64-bit", "Setup only (machine IDs)", "Clock skew (solvable)"]
+        ]
+      }
+    },
+    {
+      "type": "concept",
+      "heading": "The clock problem",
+      "body_markdown": "Snowflake's one real weakness: it trusts the machine clock.\n\n- **Clock moves backward** (NTP correction, VM migration): the generator could re-issue a past millisecond and collide with its own earlier IDs. Standard fixes: refuse to generate until the clock catches up (block briefly), or keep a monotonic last-timestamp and error out loudly.\n- **Sequence exhaustion**: more than 4,096 requests in one millisecond on one machine — wait for the next millisecond (a sub-ms stall) or borrow from it.\n- **Machine ID assignment**: the 10 machine/datacenter bits must be unique per generator — assigned at deploy time via config, ZooKeeper/etcd, or derived from the host, and never duplicated (two machines with the same ID silently collide).",
+      "callouts": [
+        {
+          "kind": "warning",
+          "body": "\"What happens if the clock jumps backward?\" is THE follow-up question for this topic. Have the two-part answer ready: detect (last_timestamp guard) and respond (block until caught up, or fail fast and alert)."
+        }
+      ]
+    },
+    {
+      "type": "pros_cons",
+      "heading": "Snowflake trade-offs",
+      "pros": [
+        "Zero runtime coordination — every machine mints independently",
+        "64-bit native integers: compact keys, B-tree-friendly inserts",
+        "Time-sortable: ORDER BY id ≈ ORDER BY created_at for free",
+        "4,096 IDs/ms/machine × 1,024 machines ≈ 4M IDs/ms fleet-wide",
+        "Bit layout is tunable per company (Instagram, Sonyflake variants)"
+      ],
+      "cons": [
+        "Depends on sane clocks — backward jumps must be detected and handled",
+        "Machine IDs need careful unique assignment at deploy time",
+        "IDs leak metadata (creation time, machine) — occasionally a privacy concern",
+        "~69-year epoch range: pick your custom epoch consciously",
+        "Only k-sorted: same-millisecond IDs across machines aren't strictly ordered"
+      ]
+    },
+    {
+      "type": "summary",
+      "heading": "Quick memory aid",
+      "body_markdown": "**Layout** — 1 sign · 41 time · 5 DC · 5 machine · 12 sequence = 64 bits.\n**Uniqueness** — time OR machine OR sequence always differs; zero coordination.\n**Sortable** — timestamp in the high bits ⇒ numeric order ≈ time order.\n**Capacity** — 4,096/ms/machine, ~69 years of epoch.\n**Weak spot** — clocks: guard last_timestamp, block or fail on backward jump."
+    }
+  ],
+  "glossary": [
+    { "term": "Snowflake ID", "definition": "64-bit ID packing timestamp, datacenter, machine, and sequence bits — unique and time-sortable without coordination." },
+    { "term": "Custom epoch", "definition": "The 'time zero' the 41 timestamp bits count from (e.g. your company's launch date) — buys ~69 years of range." },
+    { "term": "k-sorted", "definition": "Roughly ordered: IDs sort by creation time to within a small window (one millisecond), not strictly." },
+    { "term": "Ticket server", "definition": "A central database that hands out ID ranges/values — simple but a SPOF (Flickr's approach)." },
+    { "term": "Clock skew / backward jump", "definition": "System clock moving back (NTP, VM migration) — the main correctness threat to time-based ID generators." },
+    { "term": "Sequence bits", "definition": "The per-millisecond counter (12 bits ⇒ 4,096 IDs) distinguishing IDs minted in the same millisecond on one machine." }
+  ],
+  "diagrams": [
+    {
+      "key": "unique_id_snowflake",
+      "title": "Snowflake ID Playground",
+      "kind": "low_level",
+      "is_interactive": true,
+      "description": "Generate real 64-bit IDs, decode their bit fields, and prove uniqueness across simultaneous machines."
+    }
+  ],
+  "questions": [
+    {
+      "question": "Design a unique ID generator for a distributed system — requirements first.",
+      "answer": "Clarify: uniqueness (absolute), size (64-bit preferred for index efficiency), ordering (time-sortable helps pagination and debugging), throughput (10k+/s), and no single point of failure. Then eliminate candidates against those requirements: auto-increment needs coordination, a ticket server is a SPOF, UUIDs are 128-bit and unordered. Land on Snowflake: 41-bit timestamp + 10-bit machine + 12-bit sequence, generated locally on each node.",
+      "difficulty": "core"
+    },
+    {
+      "question": "Walk through Snowflake's 64-bit layout and what each field buys you.",
+      "answer": "1 sign bit (0, keeps IDs positive in signed types); 41 timestamp bits — ms since a custom epoch, ~69 years, high bits so IDs sort by time; 5 datacenter + 5 machine bits — 1,024 independent generators, uniqueness across space; 12 sequence bits — 4,096 IDs per ms per machine, uniqueness within a millisecond. Together: any two IDs differ in at least one field, with zero runtime coordination.",
+      "difficulty": "core"
+    },
+    {
+      "question": "Why are UUIDs usually the wrong answer here?",
+      "answer": "Three strikes: 128 bits (double the storage in every row, index, and foreign key); random distribution (v4) makes B-tree inserts land at random pages — index fragmentation and cache misses at write-heavy scale; and no time ordering, so you can't paginate or reason about creation order from the ID. UUIDv7 (time-ordered) fixes ordering but still costs 128 bits. Use UUIDs when you need client-side generation with zero infrastructure, not for hot primary keys.",
+      "difficulty": "core"
+    },
+    {
+      "question": "How does Snowflake guarantee uniqueness without any coordination?",
+      "answer": "Case analysis. Same machine, same millisecond: the 12-bit sequence increments — different. Same machine, different millisecond: timestamp differs. Different machines: the 10 datacenter+machine bits differ by assignment. The only runtime state is local (last timestamp + sequence counter); the only coordination is at deploy time — assigning each generator a unique machine ID.",
+      "difficulty": "core"
+    },
+    {
+      "question": "The system clock on a generator jumps backward 3 seconds. What happens and what do you do?",
+      "answer": "Danger: the generator would mint timestamps it already used — with sequence counters reset, that's collision territory. Detection: keep last_timestamp; if now < last_timestamp, you're in a backward jump. Responses: (1) block/spin until the clock catches up (fine for small jumps, stalls generation); (2) fail fast with an error and alert (predictable, lets the LB route around the node); (3) run clocks in NTP slew mode (gradual correction) to prevent large jumps. Never silently continue.",
+      "difficulty": "followup"
+    },
+    {
+      "question": "A machine receives 10,000 ID requests in one millisecond. Sequence bits only allow 4,096 — now what?",
+      "answer": "Sequence exhaustion. The generator waits (spins) until the next millisecond and continues — a worst-case sub-millisecond stall, invisible at the request level. If a single machine consistently exceeds 4M IDs/sec you have a different problem: shard generation across more machines (that's what the 10 machine bits are for) or re-budget bits (fewer machine bits, more sequence bits — Sonyflake does the reverse trade).",
+      "difficulty": "followup"
+    },
+    {
+      "question": "How do machines get their unique machine IDs safely?",
+      "answer": "Options in increasing robustness: static config per host (simple, error-prone at fleet scale); derived from host metadata like the private IP's low bits (automatic, must prove no collisions in your network layout); leased from a coordination service (ZooKeeper/etcd) at boot — the standard production answer, since leases prevent two live nodes ever holding the same ID, and expiry reclaims IDs from dead nodes. Duplicated machine IDs are the one silent-collision failure mode, so this assignment deserves real care.",
+      "difficulty": "advanced"
+    },
+    {
+      "question": "Why does putting the timestamp in the high bits matter so much?",
+      "answer": "Numeric comparison then equals time comparison. Consequences: (1) ORDER BY id gives creation order without a created_at index; (2) cursor pagination ('give me IDs > X') is naturally time-windowed; (3) B-tree inserts are append-mostly (right-leaning), which is cache- and page-split-friendly — the exact opposite of random UUIDs; (4) you can extract a timestamp from any ID for debugging ('when was this order created?' — decode the ID).",
+      "difficulty": "followup"
+    },
+    {
+      "question": "Compare Snowflake against a ticket server à la Flickr.",
+      "answer": "Ticket server: a central MySQL issuing IDs via REPLACE INTO — trivially simple, strictly increasing, but every insert pays a network round trip and the server is a SPOF (Flickr ran two with odd/even ranges — availability, but now IDs aren't globally ordered). Snowflake: no runtime dependency, local generation at memory speed, horizontal by design — at the cost of clock discipline and machine-ID management. At small scale the ticket server's simplicity honestly wins; at Twitter scale it can't keep up.",
+      "difficulty": "advanced"
+    },
+    {
+      "question": "Your product team wants IDs that don't reveal creation time or volume. Does Snowflake work?",
+      "answer": "Not directly — Snowflake IDs leak timestamp (decode the high bits) and, observed over time, volume (sequence density) and machine topology. German tank problem: sequential IDs let competitors estimate your growth. Options: keep Snowflake internally but expose an encrypted/obfuscated version externally (reversible mapping); use a keyed permutation (e.g. AES on the 64-bit value) so external IDs look random but map 1:1; or accept UUIDv4 externally with a lookup table. Don't give up internal sortability — translate at the boundary.",
+      "difficulty": "advanced"
+    }
+  ]
+}

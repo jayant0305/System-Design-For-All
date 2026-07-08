@@ -1,0 +1,98 @@
+.shell-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  border-bottom: 1px solid transparent;
+  transition: border-color 0.3s var(--ease), box-shadow 0.3s var(--ease);
+}
+.shell-header.scrolled {
+  border-bottom-color: var(--line);
+  box-shadow: 0 12px 32px -24px rgba(0, 0, 0, 0.5);
+}
+
+.shell-header-inner {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  height: 64px;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 19px;
+  letter-spacing: -0.02em;
+}
+.logo b.logo-craft {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 560;
+  color: var(--accent);
+}
+
+.shell-nav {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+}
+.shell-nav a {
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--text-muted);
+  transition: color 0.2s, background 0.2s;
+}
+.shell-nav a:hover { color: var(--text); }
+.shell-nav a.active {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+.shell-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.shell-user {
+  font-size: 13.5px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.theme-toggle {
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  transition: transform 0.25s var(--ease), color 0.2s, background 0.2s;
+}
+.theme-toggle:hover {
+  transform: rotate(40deg);
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+.shell-main { min-height: calc(100vh - 64px - 72px); }
+
+.shell-footer {
+  border-top: 1px solid var(--line);
+  padding: 26px 0;
+  color: var(--text-faint);
+  font-size: 13px;
+}
+
+@media (max-width: 720px) {
+  .shell-nav { display: none; }
+  .shell-user { display: none; }
+}

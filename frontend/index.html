@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SystemCraft — Don't just read system design. Play with it.</title>
+    <meta name="description" content="Interactive system design learning: hash rings, rate limiters, and key-value stores you can actually play with. Plus 100+ SDE-2 interview questions as spaced-repetition flashcards." />
+    <meta property="og:title" content="SystemCraft" />
+    <meta property="og:description" content="Don't just read system design. Play with it." />
+    <meta property="og:type" content="website" />
+    <script>
+      // set theme before first paint to avoid flash
+      const saved = localStorage.getItem('systemcraft-theme');
+      const preferred = saved || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+      document.documentElement.dataset.theme = preferred;
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

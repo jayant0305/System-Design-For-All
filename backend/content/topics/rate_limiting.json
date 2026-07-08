@@ -1,0 +1,156 @@
+{
+  "slug": "rate-limiting",
+  "title": "Rate Limiting",
+  "chapter_tag": "Chapter 4",
+  "accent_color": "#f87171",
+  "order_index": 6,
+  "summary": "Token buckets, sliding windows, and the boundary problem — how APIs say 'slow down' without falling over.",
+  "sections": [
+    {
+      "type": "concept",
+      "heading": "What is rate limiting?",
+      "body_markdown": "A rate limiter controls how many requests a client can make in a time window — e.g. *100 requests per minute per user*. Exceed it and the API responds **HTTP 429 Too Many Requests**.\n\nWhy every serious API has one:\n- **DDoS & brute-force protection** — bots can't hammer login endpoints\n- **Fair usage** — one greedy client can't starve everyone else\n- **Cost control** — every request costs compute; runaway clients burn money\n- **Scraping prevention & API monetization** — free tier 100/min, paid tier 10,000/min\n\nGood limiters are *cooperative*: response headers like `X-RateLimit-Remaining` and `Retry-After` tell well-behaved clients exactly when to back off, turning a hard block into a contract.",
+      "callouts": [
+        {
+          "kind": "interview_tip",
+          "body": "Mention the headers (X-RateLimit-Limit / Remaining / Reset, Retry-After). Most candidates only mention 429 — headers show you've built or consumed real APIs."
+        }
+      ]
+    },
+    {
+      "type": "concept",
+      "heading": "Where to put the limiter",
+      "body_markdown": "**Client-side: never trust it.** Attackers bypass client JS trivially — cURL, Postman, custom scripts. Client-side throttling is UX polish, not protection.\n\n**API Gateway** (Kong, AWS API Gateway, Apigee): dedicated infrastructure in front of *all* services, language-agnostic — the building's security desk.\n\n**Middleware** (e.g. FastAPI/Express middleware): in-app code protecting a *single* service, easy to customize per-endpoint — the floor receptionist.\n\nAt scale you use **both**: gateway for coarse global limits, middleware for fine per-endpoint rules."
+    },
+    {
+      "type": "concept",
+      "heading": "The 5 algorithms",
+      "body_markdown": "1. **Token Bucket** — a bucket holds up to B tokens, refilled at R tokens/sec; each request takes one token, empty bucket = rejected. **Allows bursts** up to B while enforcing average rate R. Used by AWS and Stripe.\n2. **Leaking Bucket** — requests queue up and are *processed* at a constant rate; overflow is dropped. Smooths bursty input into steady output (Nginx `limit_req`).\n3. **Fixed Window Counter** — count requests per clock window (e.g. per minute), reset at the boundary. Dead simple, but has the **boundary problem**.\n4. **Sliding Window Log** — store every request's timestamp; count how many fall within the trailing window. Perfectly accurate, memory-hungry.\n5. **Sliding Window Counter** — weighted blend of current + previous fixed windows approximating a true sliding window. Accurate *and* cheap — the **production standard** (Cloudflare).",
+      "callouts": [
+        {
+          "kind": "real_world",
+          "body": "Cloudflare's limiter is sliding window counter; Stripe uses token bucket (they published their Redis-based implementation); Nginx's limit_req is a leaking bucket."
+        }
+      ]
+    },
+    {
+      "type": "concept",
+      "heading": "The boundary problem",
+      "body_markdown": "Fixed windows fail at the edges. With a limit of 100/minute: send **100 requests at 0:59**, the counter resets at 1:00, then send **100 more at 1:01**. Result: **200 requests in ~2 seconds** — double the intended rate, fully \"legal\".\n\nSliding windows fix this by always measuring the *trailing* 60 seconds instead of clock-aligned buckets. This is exactly what the interactive playground below lets you reproduce."
+    },
+    {
+      "type": "comparison_table",
+      "heading": "Choosing an algorithm",
+      "table": {
+        "columns": ["Algorithm", "Bursts?", "Accuracy", "Memory", "Pick when"],
+        "rows": [
+          ["Token Bucket", "Yes (up to B)", "Average rate", "O(1)", "APIs where short bursts are fine (most public APIs)"],
+          ["Leaking Bucket", "No — smooths", "Constant output", "O(queue)", "Downstream needs steady rate (payment processors)"],
+          ["Fixed Window", "2× at boundaries", "Weak at edges", "O(1)", "Simplicity matters, rough limits OK"],
+          ["Sliding Window Log", "No", "Perfect", "O(requests)", "Low-volume, strict-accuracy endpoints"],
+          ["Sliding Window Counter", "Minimal", "~Perfect", "O(1)", "Safe production default"]
+        ]
+      }
+    },
+    {
+      "type": "concept",
+      "heading": "Distributed rate limiting & race conditions",
+      "body_markdown": "One server's in-memory counter is useless behind a load balancer — a client hitting 5 servers gets 5× the limit. The fix is a **centralized counter in Redis**: one source of truth via `INCR` + `EXPIRE`.\n\nBut naive `GET → check → SET` is a **race condition**: two concurrent requests both read count=99, both pass, both write — the limit leaks. Fixes:\n- **Atomic INCR** — Redis increments and returns in one step\n- **Lua scripts** — multi-step check-and-set runs atomically inside Redis\n- **redis-cell** — a Redis module exposing `CL.THROTTLE`, a complete token bucket in one atomic command\n\nAvoid distributed locks — they serialize your hottest path. And when Redis itself is down, decide consciously: **fail-open** (allow all — availability) or **fail-closed** (block all — security). Login endpoints fail closed; product browsing fails open.",
+      "callouts": [
+        {
+          "kind": "warning",
+          "body": "Never implement check-then-write against Redis without atomicity. This is the #1 follow-up trap in rate limiter interviews: 'what happens when two requests arrive at the same instant?'"
+        }
+      ]
+    },
+    {
+      "type": "pros_cons",
+      "heading": "Token bucket trade-offs (the default choice)",
+      "pros": [
+        "Allows natural bursts while capping average rate",
+        "O(1) memory per client — just token count + timestamp",
+        "Two intuitive parameters: bucket size, refill rate",
+        "Trivially implemented atomically in Redis"
+      ],
+      "cons": [
+        "Two parameters to tune per endpoint",
+        "Bursts may still overwhelm a fragile downstream (use leaking bucket there)",
+        "Average-rate guarantee only — instantaneous rate can spike to bucket size"
+      ]
+    },
+    {
+      "type": "summary",
+      "heading": "Quick memory aid",
+      "body_markdown": "**429 + Retry-After** — the cooperative contract.\n**5 algorithms** — token (bursts OK), leaking (smooth), fixed (simple, boundary bug), sliding log (exact, costly), sliding counter (prod default).\n**Boundary problem** — 100 at 0:59 + 100 at 1:01 = 200 in 2s.\n**Distributed** — centralize in Redis, atomic INCR/Lua, never GET-check-SET.\n**Redis down?** — fail-open for availability, fail-closed for security."
+    }
+  ],
+  "glossary": [
+    { "term": "HTTP 429", "definition": "Too Many Requests — the standard response when a client exceeds its rate limit." },
+    { "term": "Throttling", "definition": "Slowing a client down (delaying/queueing) rather than rejecting outright." },
+    { "term": "Boundary problem", "definition": "Fixed-window flaw allowing ~2× the limit in a short span straddling a window reset." },
+    { "term": "Fail-open / fail-closed", "definition": "Policy when the limiter's backing store is down: allow everything (availability) vs block everything (security)." },
+    { "term": "Race condition", "definition": "Two concurrent requests reading the same counter value before either writes, letting both pass a limit only one should." },
+    { "term": "redis-cell", "definition": "Redis module providing CL.THROTTLE — an atomic, single-command token bucket." }
+  ],
+  "diagrams": [
+    {
+      "key": "rate_limiting_algorithms",
+      "title": "Token Bucket vs Fixed Window — Live Simulation",
+      "kind": "low_level",
+      "is_interactive": true,
+      "description": "Fire request bursts and watch both algorithms respond — reproduce the boundary problem yourself."
+    }
+  ],
+  "questions": [
+    {
+      "question": "Design a rate limiter — where do you start?",
+      "answer": "Clarify requirements first: what dimension (per user / IP / API key), what limits, hard block vs throttle, and scale (single service or fleet-wide). Then: placement (API gateway for global, middleware for per-service), algorithm (sliding window counter as safe default, token bucket if bursts are acceptable), storage (Redis with atomic operations for distributed state), and the client contract (429 + rate-limit headers).",
+      "difficulty": "core"
+    },
+    {
+      "question": "Explain the token bucket algorithm.",
+      "answer": "A bucket holds at most B tokens and refills at R tokens/second. Each request consumes one token; if the bucket is empty the request is rejected (or queued). B caps burst size, R caps sustained average rate. State per client is just (token_count, last_refill_time) — on each request you lazily add elapsed_time × R tokens (capped at B) before checking. AWS and Stripe use this.",
+      "difficulty": "core"
+    },
+    {
+      "question": "What is the boundary problem and which algorithms suffer from it?",
+      "answer": "Fixed window counters reset at clock boundaries, so a client can send the full limit just before the reset and again just after — e.g. 100 requests at 0:59 and 100 at 1:01 = 200 requests in ~2 seconds against a 100/min limit. Only fixed window suffers this; sliding window log and sliding window counter measure the trailing window continuously, eliminating it.",
+      "difficulty": "core"
+    },
+    {
+      "question": "Token bucket vs leaking bucket — when would you pick each?",
+      "answer": "Token bucket allows bursts up to bucket size while enforcing an average rate — right for user-facing APIs where a burst of 20 clicks is legitimate. Leaking bucket processes at a strictly constant output rate and smooths/queues input — right when the *downstream* is fragile and needs steady flow (payment processors, third-party APIs with strict rates). Rule of thumb: protect yourself → token; protect a downstream → leaking.",
+      "difficulty": "core"
+    },
+    {
+      "question": "How do you rate limit across multiple servers?",
+      "answer": "Local in-memory counters break behind a load balancer — N servers means N× the effective limit. Centralize the counter in Redis keyed by client+window, using atomic INCR + EXPIRE (or a Lua script / redis-cell for multi-step logic). All app servers consult the same source of truth. At extreme scale, shard limiter keys across Redis nodes with consistent hashing.",
+      "difficulty": "followup"
+    },
+    {
+      "question": "A race condition in your Redis rate limiter — walk me through it and the fix.",
+      "answer": "Naive flow: GET count → check < limit → SET count+1. Two requests arrive concurrently, both GET 99, both pass the check, both write — 101 requests passed a limit of 100 (lost update). Fixes, in preference order: (1) atomic INCR — increment-and-return is one operation, check the returned value; (2) Lua script for logic too complex for one command — Redis executes scripts atomically; (3) redis-cell's CL.THROTTLE. Distributed locks also work but serialize your hottest path — avoid.",
+      "difficulty": "followup"
+    },
+    {
+      "question": "Redis goes down. What does your rate limiter do?",
+      "answer": "Deliberate policy choice per endpoint. Fail-open: allow all traffic — preserves availability, right for product browsing where the limiter is cost-protection. Fail-closed: reject — right for security-critical endpoints like login/OTP where the limiter is brute-force protection. Also mitigate: local fallback limiter with conservative limits, Redis replicas, and short timeouts so the limiter itself never becomes the outage.",
+      "difficulty": "followup"
+    },
+    {
+      "question": "Why is client-side rate limiting insufficient?",
+      "answer": "The attacker controls the client. Anything enforced in browser JS or a mobile app is bypassed with cURL, Postman, modified JS, or a custom script replaying the HTTP calls directly. Client-side throttling is legitimate as UX (disable a button, debounce) but security enforcement must live server-side — gateway or middleware.",
+      "difficulty": "core"
+    },
+    {
+      "question": "What are hard vs soft rate limits?",
+      "answer": "Hard limit: strict ceiling, reject immediately at the line — for abuse and security. Soft limit: a warning zone before the hard ceiling — log, alert, throttle, or send warning headers, giving good-faith users grace. Commonly layered: soft limit warns at X, hard limit blocks at 1.5X. Soft limits keep paying customers happy; hard limits keep the platform alive.",
+      "difficulty": "advanced"
+    },
+    {
+      "question": "Rate limiting can happen at different OSI layers — compare them.",
+      "answer": "L3 (network): firewall/router rules on IPs and packet rates — cheap, blunt, stops volumetric floods. L4 (transport): connection-level limits at the network load balancer — TCP connections per IP, SYN flood protection. L7 (application): API gateway/middleware sees URL, user identity, API key — smart per-user/per-endpoint rules but most expensive per request. Production uses layered defense: L3/L4 absorb floods cheaply so L7 only makes fine-grained decisions on legitimate-looking traffic.",
+      "difficulty": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,201 @@
+@import './theme.css';
+
+* { box-sizing: border-box; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(1100px 480px at 50% -12%, color-mix(in srgb, var(--accent) 5%, transparent), transparent 62%),
+    var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.35s var(--ease), color 0.35s var(--ease);
+}
+
+/* editorial display type: serif for headlines, sans for UI labels */
+h1, h2 {
+  font-family: var(--font-serif);
+  font-weight: 580;
+  letter-spacing: -0.005em;
+  line-height: 1.12;
+  margin: 0;
+  font-variation-settings: 'opsz' 60;
+}
+h3, h4 {
+  font-family: var(--font-display);
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  margin: 0;
+}
+
+a { color: inherit; text-decoration: none; }
+button { font-family: var(--font-body); cursor: pointer; }
+code, pre { font-family: var(--font-mono); }
+
+::selection { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+
+/* ---------- elevated card ---------- */
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--card-shadow);
+  transition: border-color 0.25s var(--ease), box-shadow 0.3s var(--ease), transform 0.25s var(--ease);
+}
+
+/* ---------- buttons ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 10px 20px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  transition: transform 0.15s var(--ease), box-shadow 0.25s var(--ease),
+    filter 0.2s, border-color 0.2s, background 0.2s;
+}
+.btn:hover { transform: translateY(-1px); }
+.btn:active { transform: translateY(0.5px); }
+
+/* primary: inverted ivory-on-dark (dark-on-paper in light mode) */
+.btn-primary,
+.btn-gradient {
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: 0 10px 26px -14px color-mix(in srgb, var(--text) 45%, transparent);
+}
+.btn-primary:hover,
+.btn-gradient:hover { filter: brightness(1.08); }
+
+.btn-ghost {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+.btn-ghost:hover { background: var(--panel-2); border-color: var(--line-strong); }
+
+.btn-accent {
+  background: var(--topic-accent);
+  color: #101114;
+}
+.btn-sm { padding: 6.5px 14px; font-size: 13px; }
+
+/* ---------- badges & pills ---------- */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  background: color-mix(in srgb, var(--topic-accent) 9%, transparent);
+  color: color-mix(in srgb, var(--topic-accent) 80%, var(--text));
+  border: 1px solid color-mix(in srgb, var(--topic-accent) 26%, transparent);
+}
+
+/* legacy class — now resolves to the flat accent */
+.gradient-text {
+  background: none;
+  color: var(--accent);
+}
+
+/* ---------- inputs ---------- */
+.input {
+  width: 100%;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  color: var(--text);
+  padding: 12px 14px;
+  font-size: 15px;
+  font-family: var(--font-body);
+  transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+}
+.input:focus {
+  outline: none;
+  background: var(--panel);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+/* ---------- layout ---------- */
+/* longhands only: sections that are also .container own their vertical rhythm */
+.container {
+  max-width: 1180px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+/* ---------- prose (long-form reading) ---------- */
+.prose {
+  font-size: 16.5px;
+  line-height: 1.78;
+  color: var(--text);
+  max-width: 70ch;
+}
+.prose p { margin: 0 0 1.1em; }
+.prose strong { color: var(--text); font-weight: 650; }
+.prose ul, .prose ol { padding-left: 1.3em; margin: 0 0 1.1em; }
+.prose li { margin-bottom: 0.45em; }
+.prose li::marker { color: color-mix(in srgb, var(--topic-accent) 75%, var(--text-faint)); }
+.prose code {
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.12em 0.42em;
+  font-size: 0.85em;
+  color: color-mix(in srgb, var(--topic-accent) 82%, var(--text));
+}
+
+/* ---------- scrollbar ---------- */
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- motion: page-load rise ---------- */
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.rise { animation: rise-in 0.6s var(--ease) both; }
+.rise-1 { animation-delay: 0.07s; }
+.rise-2 { animation-delay: 0.14s; }
+.rise-3 { animation-delay: 0.21s; }
+
+/* ---------- motion: scroll-triggered reveal ---------- */
+/* content "develops" into place: rises, sharpens from a soft blur, settles to scale 1 */
+.reveal {
+  opacity: 0;
+  transform: translateY(28px) scale(0.985);
+  filter: blur(6px);
+  transition:
+    opacity 0.85s var(--ease),
+    transform 0.85s var(--ease),
+    filter 0.65s var(--ease);
+  transition-delay: var(--reveal-delay, 0s);
+  will-change: opacity, transform, filter;
+}
+.reveal.in-view {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  .reveal { opacity: 1; transform: none; }
+}

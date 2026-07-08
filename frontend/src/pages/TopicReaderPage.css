@@ -1,0 +1,182 @@
+.reader { padding-bottom: 90px; }
+.reader-loading { padding: 80px 24px; color: var(--text-muted); }
+
+/* ---------- hero ---------- */
+.reader-hero {
+  padding: 44px 0 30px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--topic-accent) 7%, transparent), transparent);
+}
+
+.reader-crumbs {
+  font-size: 13px;
+  color: var(--text-faint);
+  margin-bottom: 14px;
+}
+.reader-crumbs a { color: var(--text-muted); }
+.reader-crumbs a:hover { color: var(--text); }
+.reader-crumbs span { margin: 0 7px; }
+
+.reader-title-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.reader-title-row h1 { font-size: clamp(30px, 4.4vw, 44px); }
+
+.reader-summary {
+  color: var(--text-muted);
+  font-size: 16.5px;
+  max-width: 62ch;
+  margin: 12px 0 0;
+  line-height: 1.65;
+}
+
+/* ---------- layout ---------- */
+.reader-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 44px;
+  padding-top: 34px;
+}
+.reader-toc {
+  position: sticky;
+  top: 88px;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+@media (max-width: 940px) {
+  .reader-layout { grid-template-columns: 1fr; }
+  .reader-toc { display: none; }
+}
+.toc-label {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-faint);
+  margin-bottom: 10px;
+}
+.reader-toc nav { display: flex; flex-direction: column; position: relative; }
+
+/* minimal vertical reading-progress rail: sits where the link borders draw
+   their track, fills with the topic accent as the article is scrolled */
+.toc-progress {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  width: 2px;
+  background: var(--line);
+  border-radius: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.toc-progress-fill {
+  display: block;
+  width: 100%;
+  background: var(--topic-accent);
+  height: 0%;
+  /* no transition: this is written directly every animation frame during
+     scroll, so it should track the read position exactly, not ease behind it */
+}
+
+.reader-toc nav a {
+  font-size: 13.5px;
+  color: var(--text-muted);
+  padding: 6px 10px;
+  border-left: 2px solid transparent;
+  transition: color 0.15s, border-color 0.15s;
+  line-height: 1.4;
+}
+.reader-toc nav a:hover {
+  color: var(--text);
+  border-color: var(--topic-accent);
+}
+.toc-play { font-weight: 650; color: var(--amber) !important; }
+.toc-practice { margin-top: 16px; }
+
+.reader-body { min-width: 0; }
+
+/* ---------- Q&A browse ---------- */
+.qa-sub { color: var(--text-muted); font-size: 14.5px; margin: -6px 0 18px; }
+
+.qa-list { display: flex; flex-direction: column; gap: 10px; }
+
+.qa-item {
+  border: 1px solid var(--line);
+  border-left: 2px solid color-mix(in srgb, var(--topic-accent) 70%, transparent);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  overflow: hidden;
+  transition: border-color 0.2s, box-shadow 0.25s var(--ease);
+}
+.qa-item:hover { border-color: var(--line-strong); }
+.qa-item.open { border-color: color-mix(in srgb, var(--topic-accent) 45%, var(--line)); }
+
+.qa-question {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  background: none;
+  border: none;
+  color: var(--text);
+  padding: 15px 18px;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  line-height: 1.45;
+}
+.qa-num {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--topic-accent);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.qa-text { flex: 1; }
+.qa-chip {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.qa-core { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); }
+.qa-followup { background: color-mix(in srgb, var(--amber) 15%, transparent); color: var(--amber); }
+.qa-advanced { background: color-mix(in srgb, var(--red) 15%, transparent); color: var(--red); }
+
+.qa-caret {
+  font-size: 18px;
+  color: var(--text-faint);
+  flex-shrink: 0;
+  font-weight: 400;
+}
+
+.qa-answer {
+  padding: 4px 18px 18px 49px;
+  font-size: 15px;
+  color: var(--text-muted);
+  border-top: 1px dashed var(--line);
+  margin-top: -2px;
+  padding-top: 14px;
+}
+.qa-answer p:last-child { margin-bottom: 0; }
+
+.qa-nudge {
+  margin-top: 16px;
+  padding: 14px 18px;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+  font-size: 14px;
+  color: var(--text-muted);
+}
+.qa-nudge a { color: var(--accent); font-weight: 650; }

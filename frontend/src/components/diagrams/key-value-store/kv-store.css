@@ -1,0 +1,60 @@
+.kv-quorums {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 14px;
+}
+@media (max-width: 560px) { .kv-quorums { grid-template-columns: 1fr; } }
+
+.kv-quorum {
+  border-radius: 11px;
+  padding: 12px 14px;
+  border: 1px solid;
+}
+.kv-quorum.ok {
+  background: color-mix(in srgb, var(--green) 10%, transparent);
+  border-color: color-mix(in srgb, var(--green) 38%, transparent);
+}
+.kv-quorum.fail {
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+  border-color: color-mix(in srgb, var(--red) 40%, transparent);
+}
+.kv-quorum-title {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-muted);
+}
+.kv-quorum-value {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  margin-top: 4px;
+}
+.kv-quorum.ok .kv-quorum-value { color: var(--green); }
+.kv-quorum.fail .kv-quorum-value { color: var(--red); }
+
+.kv-op {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  font-size: 13.5px;
+  border: 1px solid;
+  line-height: 1.55;
+}
+.kv-op.ok {
+  background: color-mix(in srgb, var(--green) 9%, transparent);
+  border-color: color-mix(in srgb, var(--green) 35%, transparent);
+}
+.kv-op.fail {
+  background: color-mix(in srgb, var(--red) 9%, transparent);
+  border-color: color-mix(in srgb, var(--red) 38%, transparent);
+}
+.kv-op code {
+  background: var(--code-bg);
+  padding: 1px 6px;
+  border-radius: 5px;
+  color: var(--topic-accent);
+  font-size: 12px;
+}

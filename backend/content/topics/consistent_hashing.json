@@ -1,0 +1,140 @@
+{
+  "slug": "consistent-hashing",
+  "title": "Consistent Hashing",
+  "chapter_tag": "Chapter 5",
+  "accent_color": "#a78bfa",
+  "order_index": 7,
+  "summary": "Why adding one server shouldn't reshuffle your whole cache — the hash ring, virtual nodes, and the trick behind Cassandra and DynamoDB.",
+  "sections": [
+    {
+      "type": "concept",
+      "heading": "The problem: naive modulo hashing",
+      "body_markdown": "When you shard data across N servers, the obvious approach is `server = hash(key) % N`. It's simple and spreads keys evenly — until N changes.\n\nBecause **N sits inside the formula**, adding or removing a single server changes the result for almost every key. Add a 5th server to a 4-server cache cluster and roughly **80% of keys map to a different server**. In a cache, every moved key is a cache miss — so one routine scale-up event triggers a miss storm that stampedes your database.",
+      "callouts": [
+        {
+          "kind": "interview_tip",
+          "body": "Lead with the failure mode, not the algorithm: \"modulo puts N in the formula, so changing N remaps nearly everything.\" That one sentence shows you understand *why* consistent hashing exists."
+        }
+      ]
+    },
+    {
+      "type": "concept",
+      "heading": "The hash ring",
+      "body_markdown": "Consistent hashing removes N from the math entirely. Instead:\n\n1. Imagine the output space of a hash function (0 to 2³²−1) bent into a **circle** — the ring.\n2. Hash each **server** onto the ring using the same hash function you use for keys.\n3. To place a key: hash it onto the ring, then walk **clockwise** to the first server you meet. That server owns the key.\n\nNow adding a server only claims the arc between it and its counter-clockwise neighbour — **only the keys in that arc move**. Removing a server hands its arc to the next server clockwise. Everything else stays put.",
+      "callouts": [
+        {
+          "kind": "real_world",
+          "body": "Amazon DynamoDB and Apache Cassandra both partition data with consistent hashing; Discord and Akamai use it for request routing. It appears in almost every distributed-cache and distributed-database design."
+        }
+      ]
+    },
+    {
+      "type": "concept",
+      "heading": "Virtual nodes: fixing uneven slices",
+      "body_markdown": "With one position per server, the ring slices are uneven — one unlucky server can own a huge arc. **Virtual nodes** fix this: place each physical server at many ring positions (e.g. `server1#vn0`, `server1#vn1`, … `server1#vn149`).\n\nWith 100–200 virtual nodes per server, each server's total territory becomes many small scattered arcs, which averages out to a near-even share. Bonus: when a server dies, its keys redistribute across **all** remaining servers instead of dumping onto one clockwise neighbour."
+    },
+    {
+      "type": "comparison_table",
+      "heading": "Modulo vs Consistent Hashing",
+      "table": {
+        "columns": ["", "Modulo hashing", "Consistent hashing"],
+        "rows": [
+          ["Formula", "hash(key) % N — N is in the math", "hash(key) → clockwise walk — N never appears"],
+          ["Add 1 server (of 4)", "~80% of keys move", "~20% of keys move (only the new arc)"],
+          ["Even distribution", "Naturally even", "Needs virtual nodes (100–200 per server)"],
+          ["Complexity", "One line", "Sorted ring positions + binary search"],
+          ["Used when", "Fixed, never-changing server count", "Elastic clusters: caches, DBs, LBs"]
+        ]
+      }
+    },
+    {
+      "type": "pros_cons",
+      "heading": "Consistent hashing trade-offs",
+      "pros": [
+        "Minimal key movement when servers join or leave (~1/N of keys)",
+        "No central directory — any node can compute placement",
+        "Virtual nodes give even load AND smooth failover",
+        "Scales horizontally without cache-miss storms"
+      ],
+      "cons": [
+        "More complex than modulo — sorted positions, binary search, vnode bookkeeping",
+        "Uneven without enough virtual nodes",
+        "Hotspot keys (one celebrity user) still overload their owner — needs separate handling",
+        "Cluster membership changes must propagate to all clients/routers"
+      ]
+    },
+    {
+      "type": "summary",
+      "heading": "Quick memory aid",
+      "body_markdown": "**Ring** — hash servers AND keys onto the same 2³² circle.\n**Clockwise** — a key belongs to the next server clockwise.\n**N is never in the formula** — that's the whole trick.\n**Virtual nodes** — 100–200 per server for even slices.\n**Add a server** — only the new arc's keys move (~1/N), no miss storm."
+    }
+  ],
+  "glossary": [
+    { "term": "Hash ring", "definition": "The hash function's output space (0 to 2³²−1) treated as a circle that both servers and keys are hashed onto." },
+    { "term": "Virtual node (vnode)", "definition": "One of many ring positions assigned to a single physical server so its territory is scattered and even." },
+    { "term": "Rehashing problem", "definition": "With hash(key) % N, changing N remaps almost every key — the failure mode consistent hashing solves." },
+    { "term": "Hotspot / celebrity problem", "definition": "One extremely popular key overloading whatever server owns it, regardless of hashing scheme." },
+    { "term": "Arc", "definition": "The span of ring between two adjacent server positions; the keys in an arc belong to the server at its clockwise end." }
+  ],
+  "diagrams": [
+    {
+      "key": "consistent_hashing_ring",
+      "title": "Interactive Hash Ring",
+      "kind": "high_level",
+      "is_interactive": true,
+      "description": "Add and remove servers, tune virtual nodes, and watch how few keys move compared to naive modulo hashing."
+    }
+  ],
+  "questions": [
+    {
+      "question": "What problem does consistent hashing solve?",
+      "answer": "The rehashing problem. With `hash(key) % N`, N is part of the formula, so adding or removing one server remaps almost all keys. In a distributed cache that means a cache-miss storm and a database stampede on every scaling event. Consistent hashing maps servers and keys onto the same ring so membership changes only move the keys in one arc (~1/N of the total).",
+      "difficulty": "core"
+    },
+    {
+      "question": "Walk me through how a key is assigned to a server on the ring.",
+      "answer": "Hash the key with the same hash function used for servers, giving a position on the ring (0 to 2³²−1). From that position, walk clockwise; the first server position you encounter owns the key. If you pass the top of the ring without finding one, wrap around to the first server position (position 0 onward).",
+      "difficulty": "core"
+    },
+    {
+      "question": "Why do we need virtual nodes?",
+      "answer": "Two reasons. (1) Even distribution: with one position per server, arc sizes are random and can be wildly uneven; 100–200 vnodes per server average out to a near-fair share. (2) Smooth failover: when a server dies, its many small arcs redistribute across all remaining servers rather than dumping its entire load onto a single clockwise neighbour.",
+      "difficulty": "core"
+    },
+    {
+      "question": "Roughly what fraction of keys move when you add one server to an N-server ring?",
+      "answer": "About 1/(N+1) of the keys — only those in the arc the new server claims. Adding a 5th server to 4 moves ~20% of keys, versus ~80% under modulo hashing. This is the headline number to quote in interviews.",
+      "difficulty": "core"
+    },
+    {
+      "question": "How is the clockwise lookup implemented efficiently?",
+      "answer": "Keep all ring positions (every vnode of every server) in a sorted array. To place a key, binary-search for the first position ≥ the key's hash — O(log V) where V is total vnodes. If the search runs off the end, wrap to index 0. Adding/removing a server inserts/deletes its vnode positions from the sorted structure.",
+      "difficulty": "followup"
+    },
+    {
+      "question": "Does consistent hashing fix the celebrity/hotspot problem?",
+      "answer": "No. Hashing balances the *number* of keys, not the *traffic per key*. One viral key still lands on exactly one owner. Fixes are orthogonal: replicate the hot key to multiple servers and pick randomly on read, cache it at a layer above (CDN/local cache), or split it into sub-keys (e.g. celebrity_feed_1..k).",
+      "difficulty": "followup"
+    },
+    {
+      "question": "Where would you apply consistent hashing in a Redis cache cluster you operate?",
+      "answer": "Use the cache key (e.g. `quiz_analysis:2024-06`) as the ring key to pick which Redis node stores it, with ~150 vnodes per node. When traffic spikes and you add a 4th node, only ~25% of cache entries migrate, so the database doesn't get hammered by misses while the cluster rebalances — exactly the failure you'd see with modulo sharding.",
+      "difficulty": "followup"
+    },
+    {
+      "question": "Why must servers and keys use the same hash function?",
+      "answer": "Because placement is purely geometric: a key finds its owner by position on the ring. If servers and keys were hashed into different spaces, 'walk clockwise to the next server' would be meaningless. One shared, deterministic hash function puts both populations on the same circle so proximity defines ownership.",
+      "difficulty": "followup"
+    },
+    {
+      "question": "How do Cassandra/DynamoDB build replication on top of the ring?",
+      "answer": "The clockwise walk doesn't stop at the first server — the key's data is written to the first R distinct physical servers encountered (the 'preference list'). So the ring gives you both partitioning (who owns the key) and replication (who else stores it) from one structure. Vnodes make the replica sets diverse across the cluster.",
+      "difficulty": "advanced"
+    },
+    {
+      "question": "What are the operational challenges of consistent hashing in production?",
+      "answer": "(1) Membership propagation — every client/router needs a consistent view of the ring; gossip protocols or a config service handle this. (2) Choosing vnode count — more vnodes = more even but bigger routing tables and slower rebalance bookkeeping. (3) Heterogeneous servers — bigger machines get proportionally more vnodes. (4) Hotspots still need separate mitigation. (5) During rebalance, requests for moving keys need a strategy (double-read old+new owner, or accept transient misses).",
+      "difficulty": "advanced"
+    }
+  ]
+}

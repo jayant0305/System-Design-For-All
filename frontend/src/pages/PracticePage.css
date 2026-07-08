@@ -1,0 +1,109 @@
+.practice-page { padding: 52px 24px 90px; }
+
+.practice-head h1 { font-size: 38px; }
+.practice-head p { color: var(--text-muted); margin: 10px 0 30px; font-size: 15.5px; }
+.practice-head b { color: var(--text); font-family: var(--font-mono); }
+
+.practice-gate, .practice-done {
+  max-width: 500px;
+  margin: 40px auto;
+  padding: 38px;
+  text-align: center;
+}
+.practice-gate h2, .practice-done h2 { font-size: 24px; margin: 12px 0 10px; }
+.practice-gate p, .practice-done p { color: var(--text-muted); font-size: 14.5px; margin: 0 0 22px; line-height: 1.65; }
+
+.practice-filter {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 28px;
+}
+.pill-link {
+  padding: 7px 15px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 650;
+  border: 1px solid var(--line);
+  color: var(--text-muted);
+  background: var(--panel-2);
+  transition: all 0.2s;
+}
+.pill-link:hover { color: var(--text); }
+.pill-link.active {
+  color: var(--topic-accent, var(--text));
+  border-color: color-mix(in srgb, var(--topic-accent, var(--grad-b)) 50%, transparent);
+  background: color-mix(in srgb, var(--topic-accent, var(--grad-b)) 12%, transparent);
+}
+
+/* the session remounts when the topic filter changes (keyed by slug),
+   so this plays on every switch */
+.flash-wrap {
+  max-width: 720px;
+  margin: 0 auto;
+  animation: session-in 0.5s var(--ease) both;
+}
+@keyframes session-in {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* each question card is keyed by question id — new card slides in */
+.flashcard {
+  animation: card-in 0.45s var(--ease) both;
+}
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+.practice-done { animation: session-in 0.5s var(--ease) both; }
+.flash-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  margin-bottom: 12px;
+}
+
+.flashcard { padding: 32px; will-change: transform, opacity; }
+.flash-q { font-size: 19px; font-weight: 650; line-height: 1.5; }
+.flash-q p { margin: 0; }
+
+.flash-reveal { margin-top: 26px; }
+
+.flash-divider {
+  height: 1px;
+  background: var(--line);
+  margin: 22px 0;
+}
+.flash-a {
+  font-size: 15.5px;
+  color: var(--text-muted);
+  animation: card-in 0.4s var(--ease) both;
+}
+
+.flash-buttons {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-top: 26px;
+}
+@media (max-width: 560px) { .flash-buttons { grid-template-columns: repeat(2, 1fr); } }
+
+.flash-quality {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid color-mix(in srgb, var(--q-color) 40%, transparent);
+  background: color-mix(in srgb, var(--q-color) 10%, transparent);
+  color: var(--q-color);
+  transition: transform 0.15s var(--ease), background 0.2s;
+}
+.flash-quality:hover { transform: translateY(-2px); background: color-mix(in srgb, var(--q-color) 18%, transparent); }
+.flash-quality b { font-size: 14px; }
+.flash-quality span { font-size: 10.5px; opacity: 0.75; }

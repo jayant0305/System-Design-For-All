@@ -1,0 +1,140 @@
+{
+  "slug": "cache",
+  "title": "Cache",
+  "chapter_tag": "Chapter 1",
+  "accent_color": "#38bdf8",
+  "order_index": 1,
+  "summary": "The five caching patterns, eviction policies, and why Facebook wrote a whole paper about memcache.",
+  "sections": [
+    {
+      "type": "concept",
+      "heading": "What is a cache?",
+      "body_markdown": "A cache is high-speed temporary storage for the results of expensive operations — database aggregations, API calls, rendered fragments. Reads that would cost hundreds of milliseconds against a database return in single-digit milliseconds from memory.\n\nThe classic setup: a **Redis** or **Memcached** tier between your app servers and the database. The app checks the cache first; only misses touch the database.\n\nA single cache server is a **single point of failure** — production runs multiple cache servers and overprovisions memory, so losing one node doesn't dump its whole working set onto the database at once.",
+      "callouts": [
+        {
+          "kind": "real_world",
+          "body": "Facebook's memcache deployment (the 'Scaling Memcache at Facebook' paper, NSDI 2013) is the canonical case study: billions of reads/sec served from a look-aside cache tier in front of MySQL."
+        }
+      ]
+    },
+    {
+      "type": "concept",
+      "heading": "The five caching patterns",
+      "body_markdown": "**Read patterns** — the difference is *who talks to the database on a miss*:\n- **Cache-Aside**: the *application* checks cache, on miss reads the DB itself, then stores the result in cache. Most common; cache can be dumb.\n- **Read-Through**: the *cache* fetches from the DB on miss — the app only ever talks to the cache.\n\n**Write patterns** — the difference is *when the database gets the write*:\n- **Write-Through**: write cache and DB together, synchronously. Strong consistency, slower writes.\n- **Write-Back (Write-Behind)**: write cache now, flush to DB later. Fastest writes — but a cache crash loses unflushed data.\n- **Write-Around**: write DB directly, skip cache; cache fills on next read. Avoids polluting cache with write-once data.",
+      "callouts": [
+        {
+          "kind": "interview_tip",
+          "body": "Cache-Aside vs Read-Through trips people up — the data flow looks identical. The distinction is WHO talks to the DB: the app (cache-aside) or the cache itself (read-through)."
+        }
+      ]
+    },
+    {
+      "type": "comparison_table",
+      "heading": "Patterns at a glance",
+      "table": {
+        "columns": ["Pattern", "Who hits the DB", "Consistency", "Risk / cost"],
+        "rows": [
+          ["Cache-Aside", "App, on read miss", "Eventual (stale until TTL/invalidate)", "Thundering herd on hot-key expiry"],
+          ["Read-Through", "Cache, on read miss", "Eventual", "Needs a smarter cache layer"],
+          ["Write-Through", "Cache+DB, every write", "Strong", "Slower writes; caches unread data"],
+          ["Write-Back", "Cache flushes async", "Weak until flush", "Data loss if cache dies pre-flush"],
+          ["Write-Around", "App, every write", "Read-your-write miss", "First read after write is always a miss"]
+        ]
+      }
+    },
+    {
+      "type": "concept",
+      "heading": "Eviction & expiry",
+      "body_markdown": "Memory is finite — when the cache is full, something must go:\n- **LRU** (Least Recently Used) — evict the coldest entry; the default almost everywhere.\n- **LFU** (Least Frequently Used) — evict the least *popular*; better when access frequency is stable, costlier to track.\n- **FIFO** — evict oldest inserted; simple, rarely optimal.\n- **TTL** — entries expire after a fixed lifetime regardless of pressure; doubles as a coarse consistency mechanism (stale data self-heals at TTL).\n\nPick TTLs deliberately: too short and your hit rate collapses; too long and users see stale data. A common pattern is short TTL + explicit invalidation on known writes."
+    },
+    {
+      "type": "pros_cons",
+      "heading": "Adding a cache tier",
+      "pros": [
+        "10–100× faster reads for hot data",
+        "Shields the database from repeated identical queries",
+        "Absorbs read spikes that would otherwise require DB scaling",
+        "Cheap: RAM on a few nodes vs a bigger database fleet"
+      ],
+      "cons": [
+        "Staleness — every cached read is potentially out of date",
+        "Invalidation is genuinely hard (the famous 'two hard problems')",
+        "New failure modes: stampedes, hot keys, cold starts after deploy",
+        "Another tier to operate, monitor, and capacity-plan"
+      ]
+    },
+    {
+      "type": "summary",
+      "heading": "Quick memory aid",
+      "body_markdown": "**Cache-aside vs read-through** — who hits the DB: app vs cache.\n**Write-through** = safe & slow · **write-back** = fast & risky · **write-around** = skip cache.\n**LRU** is the default eviction; **TTL** is your consistency backstop.\n**SPOF** — always multiple cache nodes, overprovisioned.\n**Facebook memcache paper** — the canonical real-world reference."
+    }
+  ],
+  "glossary": [
+    { "term": "Cache hit / miss", "definition": "Hit: requested data found in cache. Miss: not found — must fetch from the source of truth." },
+    { "term": "TTL (Time To Live)", "definition": "Lifetime after which a cached entry expires automatically; caps how stale data can get." },
+    { "term": "Eviction", "definition": "Removing entries when the cache is full — LRU, LFU, FIFO policies decide the victim." },
+    { "term": "Thundering herd / stampede", "definition": "Many concurrent requests missing on the same key simultaneously and all hitting the database at once." },
+    { "term": "Cache invalidation", "definition": "Explicitly removing/updating cached entries when the underlying data changes." }
+  ],
+  "diagrams": [
+    {
+      "key": "cache_patterns_static",
+      "title": "Caching Patterns Overview",
+      "kind": "high_level",
+      "is_interactive": false,
+      "description": "How cache-aside, read-through, and the three write patterns route data between app, cache, and database."
+    }
+  ],
+  "questions": [
+    {
+      "question": "What's the difference between cache-aside and read-through caching?",
+      "answer": "Data flow on a miss looks the same; the difference is who talks to the database. Cache-aside: the application checks the cache, on miss queries the DB itself and populates the cache — the cache is a dumb key-value store. Read-through: the application only talks to the cache, and the cache itself fetches from the DB on miss — requires a smarter cache layer or library. Cache-aside is more common because it works with plain Redis/Memcached.",
+      "difficulty": "core"
+    },
+    {
+      "question": "Compare write-through, write-back, and write-around.",
+      "answer": "Write-through: write cache and DB synchronously — strong consistency, slower writes, good when reads-after-write are immediate. Write-back: write cache only, flush to DB asynchronously — fastest writes but unflushed data dies with the cache; needs replication/journaling. Write-around: write the DB directly and let the cache fill on the next read — keeps write-once data from polluting the cache, at the cost of a guaranteed miss on first read.",
+      "difficulty": "core"
+    },
+    {
+      "question": "How would you cache an expensive dashboard aggregation shared by all users?",
+      "answer": "It's an ideal candidate: same data for everyone (one key, no per-user explosion), expensive to compute (multi-table joins), read-heavy. Use cache-aside with a deliberate TTL, and pre-warm it — compute on a schedule (cron → cache) so users never take the miss. If the underlying data updates on a known cadence, invalidate or recompute on that event rather than relying on TTL alone.",
+      "difficulty": "core"
+    },
+    {
+      "question": "What is a cache stampede and how do you prevent it?",
+      "answer": "A hot key expires; hundreds of concurrent requests all miss simultaneously and hammer the database with the same expensive query. Preventions: (1) per-key mutex/lock so one request recomputes while others wait or serve stale; (2) stale-while-revalidate — serve the expired value while refreshing in the background; (3) jittered TTLs so keys don't expire in sync; (4) pre-warming hot keys before expiry.",
+      "difficulty": "followup"
+    },
+    {
+      "question": "LRU vs LFU — when does each win?",
+      "answer": "LRU evicts the least *recently* used — wins under temporal locality (what was just accessed will be accessed again), which fits most workloads, and it's O(1) cheap. LFU evicts the least *frequently* used — wins when popularity is stable over time (a fixed set of hot items), resists one-off scans polluting the cache, but costs more to track and adapts slowly when popularity shifts. Default LRU; consider LFU (or Redis's approximated LFU mode) for stable hot sets.",
+      "difficulty": "followup"
+    },
+    {
+      "question": "Why is cache invalidation considered hard?",
+      "answer": "Because it couples every write path to knowledge of every cached derivative of that data. Miss one path and users see stale data with no error anywhere. Complications: derived/aggregated values (which cached reports include this row?), race conditions (invalidate-then-write vs write-then-invalidate ordering), fan-out across regions/nodes, and events outside your app (manual DB edits, batch jobs). Mitigations: TTL as a self-healing backstop, event-driven invalidation via CDC or message queues, and keeping cache keys derivable from the data they depend on.",
+      "difficulty": "advanced"
+    },
+    {
+      "question": "Your cache tier restarts and the DB is getting crushed. What happened and what do you do?",
+      "answer": "Cold start: a cache restart wipes the working set, so 100% of reads miss and the full read load lands on the database at once. Immediate: rate-limit/queue at the app tier, serve degraded responses. Preventions: cache warming scripts replaying top keys on boot, persistent caches (Redis AOF/RDB), staggered node restarts so only a fraction of the working set is lost at a time, and request coalescing so N misses on one key become one DB query.",
+      "difficulty": "advanced"
+    },
+    {
+      "question": "How do you decide what NOT to cache?",
+      "answer": "Skip caching when: data changes faster than it's read (invalidations exceed hits); strong consistency is mandatory (account balances mid-transaction); per-user uniqueness kills reuse (personalized one-off queries — the key space explodes); or the computation is already cheap (caching adds a hop and staleness for nothing). Quantify with hit rate: expected hits per write × cost per DB read must exceed the staleness and operational cost.",
+      "difficulty": "advanced"
+    },
+    {
+      "question": "Combine caching patterns for a system with heavy reads AND frequent writes to the same data.",
+      "answer": "Common production combo: cache-aside for reads + write-through (or write-invalidate) for writes. On write: update the DB, then update or delete the cache key — deleting is safer (next read repopulates; no risk of writing stale value due to race). Add short TTL as backstop for missed invalidations. If write volume is very high, consider write-back with batched flushes, accepting the durability trade-off, or don't cache that entity at all and cache its aggregates instead.",
+      "difficulty": "followup"
+    },
+    {
+      "question": "Where does a CDN fit vs a Redis cache?",
+      "answer": "Different layers for different content. Redis caches *dynamic computed data* (query results, sessions, aggregations) close to your app servers. A CDN caches *static assets* (images, JS/CSS, video) at edge locations close to *users*, cutting geographic latency. They're complementary: a page load might hit the CDN for its bundle and images while the API behind it hits Redis for the data. Rule: static & shareable → CDN; dynamic & computed → Redis.",
+      "difficulty": "core"
+    }
+  ]
+}
