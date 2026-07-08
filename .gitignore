@@ -25,3 +25,6 @@ dist/
 .DS_Store
 .idea/
 .vscode/
+
+# private notes (interview prep, personal) — never pushed to GitHub
+*.private.md
